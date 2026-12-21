@@ -1,5 +1,6 @@
 // Monte Carlo simulator. Runs the SAME core engine used by the server.
-// Usage: node sim/run.js [--spins 1000000] [--bet 100] [--seed 1] [--secure] [--config games/aladdin/config.json] [--out sim/report.html]
+// Usage: node sim/run.js [--spins 1000000] [--bet 100] [--seed 1] [--secure] [--profile r910] [--config games/aladdin/config.json] [--out sim/report.html]
+// By default it measures the active RTP profile, i.e. the exact pay table the server plays.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { compile, playRound, seededRng, secureRng, createJackpot } from '../core/index.js';
 
@@ -11,7 +12,11 @@ const spins = Number(args.spins ?? 1_000_000);
 const bet = Number(args.bet ?? 100);
 const cfgPath = args.config ?? new URL('../games/aladdin/config.json', import.meta.url).pathname;
 const out = args.out ?? new URL('./report.html', import.meta.url).pathname;
-const c = compile(JSON.parse(readFileSync(cfgPath, 'utf8')));
+const cfg = JSON.parse(readFileSync(cfgPath, 'utf8'));
+const profileId = args.profile ?? cfg.activeProfile ?? null;
+const prof = profileId ? (cfg.rtpProfiles || []).find((x) => x.id === profileId) : null;
+if (profileId && !prof) throw new Error('unknown profile: ' + profileId);
+const c = compile(prof ? { ...cfg, pay: prof.pay, scatterPay: prof.scatterPay } : cfg);
 const rng = args.secure ? secureRng() : seededRng(Number(args.seed ?? 1));
 
 const jp = createJackpot(c.jackpot);
@@ -26,7 +31,7 @@ for (let i = 0; i < spins; i++) {
   const ratio = (r.totalWin + jw) / bet;
   s.sum += ratio; s.sumSq += ratio * ratio;
   s.line += r.baseLineWin / bet; s.scat += r.scatterWin / bet;
-  s.bonus += (r.totalWin - r.baseWin) / bet;
+  if (r.bonus) s.bonus += r.bonus.totalWin / bet;
   if (r.baseLineWin > 0) s.hits++;
   if (r.bonus) { s.trig++; s.bspins += r.bonus.played; }
   if (ratio > s.max) s.max = ratio;
@@ -43,7 +48,7 @@ const pass = acc ? rtp >= acc.minRtp && rtp <= acc.maxRtp : null;
 const fmtN = (x) => Math.round(x).toLocaleString('en-US');
 const pct = (x) => (x * 100).toFixed(2) + '%';
 const R = {
-  rounds: n, rng: rng.kind, seconds: ((Date.now() - t0) / 1000).toFixed(1),
+  profile: profileId ?? 'base', targetRtp: prof ? pct(prof.rtp) : 'n/a', rounds: n, rng: rng.kind, seconds: ((Date.now() - t0) / 1000).toFixed(1),
   rtp: pct(rtp), ci95: `${pct(rtp - 1.96 * se)} .. ${pct(rtp + 1.96 * se)}`,
   baseLines: pct(s.line / n), baseScatter: pct(s.scat / n), bonus: pct(s.bonus / n),
   hitFrequency: pct(s.hits / n), bonusTrigger: `${pct(s.trig / n)} (1 in ${s.trig ? Math.round(n / s.trig) : '-'})`,

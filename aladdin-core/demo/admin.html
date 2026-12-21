@@ -82,6 +82,7 @@ svg{width:100%;height:110px;background:#0d0a20;border-radius:8px}
 const $=id=>document.getElementById(id),fmt=n=>Math.round(n).toLocaleString('en-US'),pc=(x,d=2)=>(x*100).toFixed(d)+'%';
 let S=null,sel=null,CUR='$';
 const m=v=>CUR+fmt(v);
+const esc=v=>String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 async function api(p,b){const r=await fetch(p,{method:b?'POST':'GET',headers:{'content-type':'application/json'},body:b?JSON.stringify(b):undefined});const j=await r.json();if(!r.ok)throw Object.assign(new Error(j.error),{code:j.error});return j}
 const kv=(l,v,c='')=>`<div class="k"><span>${l}</span><b class="${c}">${v}</b></div>`;
 function line(id,ys,color,ref){const svg=$(id);if(ys.length<2){svg.innerHTML='';return}
@@ -112,12 +113,12 @@ function render(s){
   $('pnote').textContent='الخفض أو الرفع يسري على اللفات الجديدة فقط ولكل اللاعبين بالتساوي، ويُسجَّل في سجل التدقيق. النطاق القانوني قيمة في إعدادات المنصة (platform.legalRtp) ويجب ضبطها حسب قانون بلد الترخيص.';
   const b=P.broke;
   $('brokeK').innerHTML=kv('عدد المفلسين',b.count)+kv('إجمالي مراهناتهم',m(b.bets));
-  $('brokeT').innerHTML=b.list.length?'<tr><th>اللاعب</th><th>مراهناته</th><th>صافي</th></tr>'+b.list.map(p=>`<tr><td>${p.name}</td><td>${m(p.bets)}</td><td class="bad">${m(p.net)}</td></tr>`).join(''):'<tr><td class="note">لا يوجد مفلسون.</td></tr>';
+  $('brokeT').innerHTML=b.list.length?'<tr><th>اللاعب</th><th>مراهناته</th><th>صافي</th></tr>'+b.list.map(p=>`<tr><td>${esc(p.name)}</td><td>${m(p.bets)}</td><td class="bad">${m(p.net)}</td></tr>`).join(''):'<tr><td class="note">لا يوجد مفلسون.</td></tr>';
   const J=s.jackpot;
   $('jp').innerHTML=kv('المبلغ الحالي',m(J.amount))+kv('مرات الفوز',fmt(J.hits))+kv('مدفوع',m(J.paid))+kv('الحد الأقصى',m(J.cfg.cap))+kv('المبلغ الابتدائي',m(J.cfg.seed))+kv('أقل رهان مؤهل',J.cfg.minBet);
   const se=s.series;line('c1',se.map(p=>p.box),'#6ee7a0',s.boxStart);line('c2',se.map(p=>p.bets?p.wins/p.bets*100:0),'#ff9d9d',act?act.rtp*100:null);
-  $('alerts').innerHTML=s.alerts.length?s.alerts.map(a=>`<div class="alert ${a.level}">${a.text}</div>`).join(''):'<div class="alert ok">لا تنبيهات.</div>';
-  $('audit').innerHTML=s.audit.length?s.audit.map(a=>`<tr><td>${new Date(a.t).toLocaleTimeString('en-GB')}</td><td>${a.type==='rtp-profile'?`تغيير الربح: عائد ${pc(a.fromRtp,1)} ← ${pc(a.toRtp,1)}<br><span class="note">${a.reason}</span>`:a.type==='pause'?'إيقاف طارئ':a.type==='resume'?'استئناف':'إعادة ضبط'}</td></tr>`).join(''):'<tr><td class="note">لا سجلات.</td></tr>';
+  $('alerts').innerHTML=s.alerts.length?s.alerts.map(a=>`<div class="alert ${esc(a.level)}">${esc(a.text)}</div>`).join(''):'<div class="alert ok">لا تنبيهات.</div>';
+  $('audit').innerHTML=s.audit.length?s.audit.map(a=>`<tr><td>${new Date(a.t).toLocaleTimeString('en-GB')}</td><td>${a.type==='rtp-profile'?`تغيير الربح: عائد ${pc(a.fromRtp,1)} ← ${pc(a.toRtp,1)}<br><span class="note">${esc(a.reason)}</span>`:a.type==='pause'?'إيقاف طارئ':a.type==='resume'?'استئناف':a.type==='auto-pause'?'إيقاف تلقائي: عجز في الصندوق':'إعادة ضبط'}</td></tr>`).join(''):'<tr><td class="note">لا سجلات.</td></tr>';
 }
 async function tick(){try{render(await api('/api/admin/summary'))}catch{}}
 $('reason').oninput=()=>{$('apply').disabled=!sel||$('reason').value.trim().length<3};

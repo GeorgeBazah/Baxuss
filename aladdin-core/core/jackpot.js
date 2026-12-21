@@ -2,7 +2,8 @@
 // Pure state machine: no I/O. The server persists snapshot() and restores it via createJackpot(cfg, state).
 
 export function createJackpot(cfg, state) {
-  const S = state ? { ...state } : { pool: cfg.seed * 100, seedFunded: cfg.seed, contributed: 0, overflow: 0, paid: 0, hits: 0 };
+  const seed = cfg.enabled ? cfg.seed : 0;                  // a disabled jackpot holds nothing (cfg.seed may be absent)
+  const S = state ? { ...state } : { pool: seed * 100, seedFunded: seed, contributed: 0, overflow: 0, paid: 0, hits: 0 };
   return {
     cfg,
     // Add the contribution of one bet. Returns centi added to the pool (0 if the bet is not eligible).
@@ -15,7 +16,7 @@ export function createJackpot(cfg, state) {
       return add;
     },
     // Pay the whole pool (whole units), keep the sub-unit remainder, reseed with `seedUnits` (the box may fund less than cfg.seed).
-    pay(seedUnits = cfg.seed) {
+    pay(seedUnits = seed) {
       const amount = Math.floor(S.pool / 100);
       S.pool = S.pool - amount * 100 + seedUnits * 100;
       S.paid += amount; S.hits++; S.seedFunded += seedUnits;

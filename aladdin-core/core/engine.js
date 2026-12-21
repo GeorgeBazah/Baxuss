@@ -70,20 +70,21 @@ export function evaluateGrid(c, grid, bet, mult = 1, detail = true) {
   const lineWins = detail ? [] : null;
   for (let li = 0; li < c.lines.length; li++) {
     const L = c.lines[li];
-    const first = grid[0][L[0]];
-    if (first === S) continue;
-    let base = first === W ? null : first;
-    if (base === null) {
-      for (let col = 1; col < COLS; col++) { const x = grid[col][L[col]]; if (x !== W) { base = x; break; } }
-      if (base === null) base = W;
+    // Leading wilds pay as the best of: the wild run on its own, or the first other symbol with wilds substituting.
+    let w = 0;
+    while (w < COLS && grid[w][L[w]] === W) w++;
+    let best = null;
+    if (w >= 3) best = { symbol: W, n: w, pay: c.pay[W][w - 3] };
+    const base = w < COLS ? grid[w][L[w]] : null;
+    if (base !== null && base !== S) {
+      let n = w + 1;
+      while (n < COLS) { const x = grid[n][L[n]]; if (x === base || x === W) n++; else break; }
+      if (n >= 3 && (!best || c.pay[base][n - 3] > best.pay)) best = { symbol: base, n, pay: c.pay[base][n - 3] };
     }
-    if (base === S) continue;
-    let n = 0;
-    while (n < COLS) { const x = grid[n][L[n]]; if (x === base || x === W) n++; else break; }
-    if (n >= 3) {
-      const amount = c.pay[base][n - 3] * lb * mult;
+    if (best) {
+      const { symbol, n } = best, amount = best.pay * lb * mult;
       lineWin += amount;
-      if (detail) lineWins.push({ line: li, symbol: base, count: n, amount, cells: L.slice(0, n).map((r, col) => [col, r]) });
+      if (detail) lineWins.push({ line: li, symbol, count: n, amount, cells: L.slice(0, n).map((r, col) => [col, r]) });
     }
   }
   let scatterCount = 0;

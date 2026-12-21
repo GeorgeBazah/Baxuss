@@ -16,7 +16,7 @@ test('the box starts at 50,000 split between available cash and the jackpot seed
 });
 
 test('bets flow into the box, wins flow out, books always reconcile (many players, frequent jackpots)', () => {
-  const k = make(hot);
+  const k = make({ ...hot, platform: { ...raw.platform, boxStart: 5_000_000 } });   // frequent jackpots need a box that can fund the reseeds
   for (let i = 0; i < 30; i++) k.addPlayer({ id: 'B' + i, name: 'b' + i, bot: true, balance: 2000 });
   const rng = seededRng(5);
   for (let i = 0; i < 40000; i++) {
@@ -33,14 +33,16 @@ test('bets flow into the box, wins flow out, books always reconcile (many player
   assert.equal(s.flows.net, s.flows.bets - s.flows.paidTotal);
 });
 
-test('payouts never exceed what the box holds (tiny box)', () => {
+test('a tiny box: wins are still paid in full, the deficit is recorded and the game pauses itself', () => {
   const k = make({ ...hot, platform: { ...raw.platform, boxStart: 5200 }, jackpot: { ...hot.jackpot, seed: 5000 } });
   k.addPlayer({ id: 'p', name: 'p', bot: true, balance: 100000 });
-  for (let i = 0; i < 30000; i++) { const p = k.player('p'); if (p.balance >= 500) k.spin('p', 500); }
+  for (let i = 0; i < 30000 && !k.isPaused(); i++) { const p = k.player('p'); if (p.balance >= 500) k.spin('p', 500); }
   const s = k.summary();
-  assert.ok(s.box.cash >= 0);
   assert.equal(s.reconciled, true);
-  assert.ok(s.limited.count > 0, 'expected some payouts to be limited by the box');
+  assert.ok(s.limited.count > 0, 'expected a win larger than the box');
+  assert.equal(s.paused, true);
+  assert.equal(s.audit[0].type, 'auto-pause');
+  assert.throws(() => k.spin('p', 500), /GAME_PAUSED/);
 });
 
 test('profile change: legal range, reason and confirmation are enforced, and it is audited', () => {

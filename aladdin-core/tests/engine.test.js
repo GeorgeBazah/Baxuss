@@ -122,5 +122,5 @@ test('symbol frequencies match the weights', () => {
 test('golden: seed 1 reproduces the same 2000 rounds', () => {
   const rng = seededRng(1), h = createHash('sha1');
   for (let i = 0; i < 2000; i++) { const r = playRound(c, BET, rng); h.update(r.totalWin + ':' + r.grid.flat().join('') + ':' + r.jackpotHit + ';'); }
-  assert.equal(h.digest('hex'), '7837bde28456687b12816ad27476511a949f289d');
+  assert.equal(h.digest('hex'), '72bf2fea280326b179a58e6ee76b1213f2731001');
 });

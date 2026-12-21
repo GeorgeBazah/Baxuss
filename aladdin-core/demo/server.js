@@ -22,6 +22,20 @@ const readBody = (req) => new Promise((ok, no) => {
   req.on('end', () => { try { ok(d ? JSON.parse(d) : {}); } catch (e) { no(e); } });
 });
 const STATUS = { GAME_PAUSED: 503, UNKNOWN_PLAYER: 404 };
+// Request guard. The server has no login, so it must only answer this machine's own pages:
+// - Host must be localhost / 127.0.0.1 (blocks DNS-rebinding sites that resolve to 127.0.0.1);
+// - POST must be application/json (a cross-site page cannot send that without a CORS preflight, which is never granted)
+//   and, if the browser sends an Origin, it must be this server (blocks cross-site form/fetch requests).
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+function allowed(req) {
+  const host = String(req.headers.host || '').replace(/:\d+$/, '');
+  if (!LOCAL_HOSTS.has(host)) return false;
+  if (req.method !== 'POST') return true;
+  if (!String(req.headers['content-type'] || '').toLowerCase().startsWith('application/json')) return false;
+  const origin = req.headers.origin;
+  if (origin === undefined) return true;
+  try { const o = new URL(origin); return LOCAL_HOSTS.has(o.hostname.includes(':') ? `[${o.hostname}]` : o.hostname) && Number(o.port || 80) === PORT; } catch { return false; }
+}
 const fail = (res, e) => send(res, STATUS[e.code] || 400, { error: e.code || 'BAD_REQUEST', ...(e.balance !== undefined ? { balance: e.balance } : {}) });
 
 /* ---------- human player (idempotent spins) ---------- */
@@ -110,6 +124,7 @@ async function runStress({ spins, concurrency }) {
 /* ---------- routes ---------- */
 http.createServer(async (req, res) => {
   try {
+    if (!allowed(req)) return send(res, 403, { error: 'FORBIDDEN' });
     const path = new URL(req.url, 'http://localhost').pathname, M = req.method;
     const html = (f) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); res.end(page(f)); };
     if (M === 'GET' && path === '/') return html('index.html');
@@ -146,9 +161,9 @@ http.createServer(async (req, res) => {
 
     /* virtual players API */
     if (M === 'GET' && path === '/api/bots/state') {
-      const list = casino.players().filter((p) => p.bot), s = casino.summary(), t = Date.now();
+      const list = casino.players().filter((p) => p.bot), s = casino.summary(), t = Date.now(), win = casino.platform.connectedWindowSec * 1000;
       return send(res, 200, {
-        count: list.length, connected: list.filter((p) => t - p.lastSeen < 30000).length, broke: list.filter((p) => p.broke).length, money: list.reduce((a, p) => a + p.balance, 0),
+        count: list.length, connected: list.filter((p) => t - p.lastSeen < win).length, broke: list.filter((p) => p.broke).length, money: list.reduce((a, p) => a + p.balance, 0),
         running: bots.running, speed: bots.speed, offline: bots.offline, totals: s.totals.bots, boxTotal: s.box.total, boxCash: s.box.cash, reconciled: s.reconciled, paused: s.paused,
         stress: { status: stress.status, target: stress.target, done: stress.done, errors: stress.errors, seconds: ((stress.t1 || t) - stress.t0) / 1000, players: stress.players, spinsPerPlayer: stress.spinsPerPlayer, report: stress.report },
       });

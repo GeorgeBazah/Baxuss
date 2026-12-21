@@ -93,7 +93,7 @@ $('bp').onclick=()=>{bi=Math.min(cfg.bets.length-1,bi+1);$('bet').textContent=cf
 $('refill').onclick=async()=>{const r=await api('/api/reset',{});$('bal').textContent=fmt(r.balance);$('refill').hidden=true;msg('تمت التعبئة')};
 setInterval(async()=>{try{const j=await api('/api/jackpot');if(!busy)$('jp').textContent=fmt(j.amount)}catch{}},10000);
 addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();spin()}});
-(async()=>{cfg=await api('/api/init');build();bi=cfg.bets.indexOf(100);$('bet').textContent=cfg.bets[bi];$('bal').textContent=fmt(cfg.balance);$('jp').textContent=fmt(cfg.jackpot.amount);
+(async()=>{cfg=await api('/api/init');build();bi=Math.max(0,cfg.bets.indexOf(100));$('bet').textContent=cfg.bets[bi];$('bal').textContent=fmt(cfg.balance);$('jp').textContent=fmt(cfg.jackpot.amount);
   $('rtpT').textContent=cfg.rtpTarget?(cfg.rtpTarget*100).toFixed(1)+'%':'-';if(cfg.paused)msg('<span class=err>اللعبة متوقفة مؤقتًا</span>');show(Array.from({length:5},()=>['q','S','k']))})();
 </script>
 </body>

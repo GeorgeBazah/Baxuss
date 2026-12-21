@@ -2,7 +2,7 @@
 // No I/O: the rng and the clock are injected, so everything here is unit-testable.
 //
 // Money flow (all integers; box and pool are kept in centi = 1/100 unit):
-//   bet:   wallet -> box.cash         win: box.cash -> wallet (limited by what the box holds)
+//   bet:   wallet -> box.cash         win: box.cash -> wallet (always in full; if the box goes negative the game pauses itself)
 //   feed:  box.cash -> jackpot pool   jackpot hit: pool -> wallet, reseed: box.cash -> pool
 // Invariant: sum(wallets) + box.cash + pool == issued + boxStart          (checked by reconcile())
 import { compile, playRound } from './engine.js';
@@ -25,7 +25,7 @@ export function createCasino({ config, rng, now = Date.now }) {
     G = { all: newTotals(), bots: newTotals(), human: newTotals() }; byProfile = {};
     lim = { count: 0, shortfall: 0 }; issued = 0; series = []; paused = false;
     jp = createJackpot(c.jackpot);
-    box = { cash: (P.boxStart - c.jackpot.seed) * 100 };     // the initial jackpot seed is funded from the box
+    box = { cash: (P.boxStart - jp.snapshot().seedFunded) * 100 };     // the initial jackpot seed is funded from the box
     addPlayer({ id: 'you', name: 'أنت', bot: false, balance: P.playerStart });
   }
   function addPlayer({ id, name, bot, balance }) {
@@ -41,7 +41,7 @@ export function createCasino({ config, rng, now = Date.now }) {
     T.spins++; T.bets += bet; T.wins += pay + jw; T.jp += jw; if (jw) T.jpHits++;
     if (r.baseLineWin > 0) T.hits++;
     if (r.bonus) { T.trig++; T.bonusSpins += r.bonus.played; }
-    T.line += r.baseLineWin; T.scat += r.scatterWin; T.bonus += r.totalWinRaw - r.baseWin;
+    T.line += r.baseLineWin; T.scat += r.scatterWin; T.bonus += r.bonus ? r.bonus.totalWin : 0;
     if (pay / bet > T.maxX) T.maxX = pay / bet;
     if (r.capped) T.capped++;
     T.tiers[r.tier] = (T.tiers[r.tier] || 0) + 1;
@@ -55,18 +55,21 @@ export function createCasino({ config, rng, now = Date.now }) {
     if (p.balance < bet) throw err('INSUFFICIENT_FUNDS', { balance: p.balance });
     p.balance -= bet; box.cash += bet * 100; p.lastSeen = now();
     const r = playRound(c, bet, rng, { detail: !p.bot });
-    r.totalWinRaw = r.totalWin;
     // the bet feeds the jackpot pool (money moves box -> pool; overflow above the cap stays in the box)
     const ovBefore = jp.snapshot().overflow;
     const add = jp.feed(bet), ov = jp.snapshot().overflow - ovBefore;
     box.cash -= add - ov;
-    // ordinary win: paid from the box, never more than the box holds
-    const want = r.totalWin, pay = Math.min(want, Math.floor(box.cash / 100));
-    if (pay < want) { lim.count++; lim.shortfall += want - pay; r.boxLimited = true; r.shortfall = want - pay; r.totalWin = pay; }
+    // ordinary win: always paid in full. A win the box cannot cover is recorded and the game pauses itself
+    // (the operator must top up or reset); the player is never short-paid.
+    const pay = r.totalWin, avail = Math.floor(box.cash / 100);
+    if (pay > avail) {
+      lim.count++; lim.shortfall += pay - Math.max(0, avail);
+      if (!paused) { paused = true; audit.unshift({ t: now(), who: 'system', type: 'auto-pause', reason: 'box deficit' }); }
+    }
     p.balance += pay; box.cash -= pay * 100;
-    // jackpot: the pool is paid whole; the reseed is funded by the box (as much as it can)
+    // jackpot: the pool is paid whole; the reseed is funded by the box (as much as it can, never below zero)
     let jw = 0;
-    if (r.jackpotHit) { const reseed = Math.min(c.jackpot.seed, Math.floor(box.cash / 100)); jw = jp.pay(reseed); box.cash -= reseed * 100; p.balance += jw; }
+    if (r.jackpotHit) { const reseed = Math.max(0, Math.min(c.jackpot.seed, Math.floor(box.cash / 100))); jw = jp.pay(reseed); box.cash -= reseed * 100; p.balance += jw; }
     r.jackpotWin = jw;
     p.spins++; p.bet += bet; p.win += pay + jw; if (pay / bet > p.maxX) p.maxX = pay / bet;
     p.broke = p.balance < minBet;
@@ -115,7 +118,8 @@ export function createCasino({ config, rng, now = Date.now }) {
     const alerts = [];
     if (!reconcile()) alerts.push({ level: 'bad', text: 'الدفاتر غير متطابقة: مجموع الأرصدة + الصندوق + الجاكبوت ≠ المُصدَر' });
     if (box.cash / 100 < P.boxStart * P.lowBoxRatio) alerts.push({ level: 'warn', text: 'المتاح في الصندوق منخفض (أقل من ' + Math.round(P.lowBoxRatio * 100) + '% من رأس المال الابتدائي)' });
-    if (lim.count) alerts.push({ level: 'warn', text: `حُدّت ${lim.count} مدفوعات بسبب نقص الصندوق (فرق ${lim.shortfall})` });
+    if (box.cash < 0) alerts.push({ level: 'bad', text: `عجز في الصندوق: ${-box.cash / 100}. اللعبة أُوقفت تلقائيًا؛ يلزم تمويل الصندوق أو إعادة الضبط` });
+    if (lim.count) alerts.push({ level: 'warn', text: `${lim.count} أرباح تجاوزت المتاح في الصندوق ودُفعت كاملة (العجز ${lim.shortfall})` });
     if (paused) alerts.push({ level: 'bad', text: 'اللعبة متوقفة (إيقاف طارئ)' });
     return {
       currency: P.currency, paused, issued, boxStart: P.boxStart,
