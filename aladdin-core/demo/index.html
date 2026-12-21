@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>علاء الدين — صفحة التجربة</title>
+<style>
+:root{color-scheme:dark;--g:#f5c542}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.6 system-ui,Tahoma,sans-serif;background:#14102b;color:#eee}
+main{max-width:460px;margin:0 auto;padding:10px}
+.top{display:flex;justify-content:space-between;align-items:center}
+h1{font-size:18px;color:var(--g);margin:4px 0}
+.bal{background:#0008;border:1px solid #f5c54255;border-radius:10px;padding:2px 12px;text-align:center;font-size:12px}.bal b{display:block;font-size:20px;color:var(--g)}
+.note{font-size:12px;opacity:.75;margin:2px 0 8px}
+.jp{background:linear-gradient(90deg,#5a3d00,#8a5d00);border:1px solid var(--g);border-radius:10px;padding:4px 12px;text-align:center;margin:0 0 8px;font-size:13px}.jp b{font-size:22px;color:#ffe08a;margin-inline-start:6px}
+#grid{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;direction:ltr;background:#2a1f55;border:3px solid var(--g);border-radius:12px;padding:6px}
+.cell{aspect-ratio:1;display:flex;align-items:center;justify-content:center;font-size:clamp(26px,9vw,44px);background:#1b1440;border-radius:8px}
+.cell.spin{opacity:.55;filter:blur(1px)}
+.cell.w{outline:3px solid var(--g);background:#f5c54233}.cell.s{outline:3px solid #6ee7ff;background:#6ee7ff22}
+#msg{min-height:52px;text-align:center;margin:8px 0;font-size:16px}
+#msg b{font-size:20px}
+.ctl{display:flex;gap:8px;align-items:center;justify-content:center}
+button{font:inherit;color:#fff;background:#3a2f7a;border:1px solid #ffffff33;border-radius:10px;padding:8px 14px}
+button:disabled{opacity:.45}
+#spin{flex:1;background:var(--g);color:#2a1a00;font-weight:800;font-size:20px;padding:12px}
+.bet{min-width:70px;text-align:center}.bet b{display:block;font-size:20px;color:var(--g)}
+.row{display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:13px}
+.kv{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}.kv div{background:#ffffff10;border-radius:8px;padding:4px;text-align:center;font-size:11px}.kv b{display:block;font-size:15px;color:var(--g)}
+a{color:#9fd8ff}
+.free{background:#2a6f5a;border-radius:8px;padding:2px 10px}
+.t-big,.t-mega,.t-jackpot{color:var(--g)}.err{color:#ff8a8a}
+</style>
+</head>
+<body>
+<main>
+<div class="top"><h1>🪔 علاء الدين</h1><div class="bal">الرصيد ($)<b id="bal">-</b></div></div>
+<div class="note">صفحة تجريبية للمحرك الحقيقي. صفحة تجريبية: خسارتك تدخل صندوق الكازينو وأرباحك تُدفع منه. شاهد الأثر في <a href="/admin" target="_blank">لوحة التحكم</a>.</div>
+<div class="jp">🏆 الجاكبوت <b id="jp">-</b></div>
+<div id="grid"></div>
+<div id="msg">اضغط «دوّر»</div>
+<div class="ctl">
+  <button id="bm">−</button><div class="bet">الرهان<b id="bet">100</b></div><button id="bp">+</button>
+  <button id="spin">دوّر</button>
+</div>
+<div class="row"><label><input type="checkbox" id="turbo"> تيربو (بلا حركة)</label><button id="refill" hidden>تعبئة الرصيد</button></div>
+<div class="kv"><div>اللفات<b id="n">0</b></div><div>الرهانات<b id="sb">0</b></div><div>الأرباح<b id="sw">0</b></div><div>العائد المرصود<b id="rtp">-</b></div></div>
+<div class="note" style="margin-top:10px">العائد النظري <span id="rtpT">-</span>. العينة الصغيرة تتذبذب كثيرًا؛ جرّب 100+ لفة بتيربو.</div>
+</main>
+<script>
+const SYM={W:'🧞',S:'🪔',A:'🤴',P:'👸',D:'💎',C:'🐪',J:'🏺',a:'A',k:'K',q:'Q'};
+const TIER={small:'ربح صغير',medium:'ربح متوسط',big:'فوز كبير!',mega:'فوز ضخم!',jackpot:'جاكبوت الجني!'};
+const $=id=>document.getElementById(id),fmt=n=>Math.round(n).toLocaleString('en-US'),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const uid=()=>(crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2));
+let cfg,bi=3,busy=false,sess={n:0,bet:0,win:0};const cells=[[],[],[],[],[]];
+async function api(p,b){const r=await fetch(p,{method:b?'POST':'GET',headers:{'content-type':'application/json'},body:b?JSON.stringify(b):undefined});const j=await r.json();if(!r.ok)throw Object.assign(new Error(j.error),{data:j});return j}
+function build(){const g=$('grid');for(let r=0;r<3;r++)for(let c=0;c<5;c++){const d=document.createElement('div');d.className='cell';g.appendChild(d);cells[c][r]=d}}
+const rnd=()=>cfg.symbols[Math.random()*cfg.symbols.length|0].id;
+function setCol(c,col){for(let r=0;r<3;r++)cells[c][r].textContent=SYM[col[r]]}
+function show(grid){for(let c=0;c<5;c++)setCol(c,grid[c])}
+function clear(){cells.forEach(col=>col.forEach(d=>d.className='cell'))}
+function mark(res){clear();(res.lineWins||[]).forEach(w=>w.cells.forEach(([c,r])=>cells[c][r].classList.add('w')));
+  if(res.scatterCount>=3)res.grid.forEach((col,c)=>col.forEach((s,r)=>{if(s==='S')cells[c][r].classList.add('s')}))}
+function spinAnim(final,turbo){return new Promise(res=>{clear();if(turbo){show(final);return res()}
+  const stop=[0,1,2,3,4].map(c=>Date.now()+450+c*170);
+  const iv=setInterval(()=>{const t=Date.now();let left=0;for(let c=0;c<5;c++){if(t<stop[c]){left++;setCol(c,[rnd(),rnd(),rnd()]);cells[c].forEach(d=>d.classList.add('spin'))}else{setCol(c,final[c]);cells[c].forEach(d=>d.classList.remove('spin'))}}if(!left){clearInterval(iv);res()}},70)})}
+const msg=h=>$('msg').innerHTML=h;
+function stats(){$('n').textContent=fmt(sess.n);$('sb').textContent=fmt(sess.bet);$('sw').textContent=fmt(sess.win);$('rtp').textContent=sess.bet?(sess.win/sess.bet*100).toFixed(1)+'%':'-'}
+function lock(b){busy=b;['spin','bm','bp','refill'].forEach(i=>$(i).disabled=b)}
+async function spin(){
+  if(busy)return;lock(true);$('refill').hidden=true;
+  const turbo=$('turbo').checked,bet=cfg.bets[bi];let res;
+  try{res=await api('/api/spin',{bet,requestId:uid()})}
+  catch(e){msg(`<span class=err>${e.data?.error==='INSUFFICIENT_FUNDS'?'الرصيد غير كافٍ':e.data?.error==='GAME_PAUSED'?'اللعبة متوقفة مؤقتًا':'خطأ: '+e.message}</span>`);$('refill').hidden=false;lock(false);return}
+  $('bal').textContent=fmt(res.balance-res.totalWin-(res.jackpotWin||0));           // balance after the bet; the win is shown after the presentation
+  msg('...');await spinAnim(res.grid,turbo);mark(res);
+  const base=res.baseWin;
+  if(res.bonus){
+    msg(`<span class=free>🪔 ${res.scatterCount} مصابيح: ${res.bonus.awarded} لفات مجانية (×${res.bonus.multiplier})</span>`);await sleep(turbo?300:1200);
+    let run=base;const B=res.bonus;
+    for(let i=0;i<B.spins.length;i++){const s=B.spins[i];await spinAnim(s.grid,turbo);mark({grid:s.grid,lineWins:s.lineWins,scatterCount:s.scatterCount});
+      run+=s.win;msg(`<span class=free>لفة مجانية ${i+1}/${B.played}</span><br>ربح الجولة حتى الآن: <b>${fmt(run)}</b>`);await sleep(turbo?250:900)}
+  }
+  const t=res.tier;
+  const jw=res.jackpotWin||0;
+  msg(jw?`<span class="t-jackpot">🏆 الجاكبوت!</span><br><b>+${fmt(jw)}</b>${res.totalWin?`<br>وربح اللفة +${fmt(res.totalWin)}`:''}`:res.totalWin?`<span class="t-${t}">${TIER[t]}</span><br><b>+${fmt(res.totalWin)}</b>${res.capped?' (سقف الجولة)':''}`:'لا ربح');
+  $('bal').textContent=fmt(res.balance);$('jp').textContent=fmt(res.jackpotAmount);sess.n++;sess.bet+=bet;sess.win+=res.totalWin+jw;stats();
+  api('/api/ack',{roundId:res.roundId}).catch(()=>{});lock(false);
+}
+$('spin').onclick=spin;
+$('bm').onclick=()=>{bi=Math.max(0,bi-1);$('bet').textContent=cfg.bets[bi]};
+$('bp').onclick=()=>{bi=Math.min(cfg.bets.length-1,bi+1);$('bet').textContent=cfg.bets[bi]};
+$('refill').onclick=async()=>{const r=await api('/api/reset',{});$('bal').textContent=fmt(r.balance);$('refill').hidden=true;msg('تمت التعبئة')};
+setInterval(async()=>{try{const j=await api('/api/jackpot');if(!busy)$('jp').textContent=fmt(j.amount)}catch{}},10000);
+addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();spin()}});
+(async()=>{cfg=await api('/api/init');build();bi=cfg.bets.indexOf(100);$('bet').textContent=cfg.bets[bi];$('bal').textContent=fmt(cfg.balance);$('jp').textContent=fmt(cfg.jackpot.amount);
+  $('rtpT').textContent=cfg.rtpTarget?(cfg.rtpTarget*100).toFixed(1)+'%':'-';if(cfg.paused)msg('<span class=err>اللعبة متوقفة مؤقتًا</span>');show(Array.from({length:5},()=>['q','S','k']))})();
+</script>
+</body>
+</html>

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>اللاعبون الافتراضيون</title>
+<style>
+:root{color-scheme:dark;--g:#f5c542}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.6 system-ui,Tahoma,sans-serif;background:#14102b;color:#e8e6f5}
+main{max-width:760px;margin:0 auto;padding:10px}
+h1{font-size:19px;color:var(--g);margin:4px 0}h2{font-size:15px;color:var(--g);margin:0 0 6px}
+.card{background:#1d1740;border:1px solid #ffffff1f;border-radius:12px;padding:10px 12px;margin:10px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
+.k{background:#ffffff10;border-radius:10px;padding:6px 10px}.k span{font-size:12px;opacity:.8}.k b{display:block;font-size:18px;color:var(--g)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:6px 0}
+label{display:flex;flex-direction:column;font-size:12px;gap:2px}
+button,select,input{font:inherit;color:#fff;background:#3a2f7a;border:1px solid #ffffff33;border-radius:8px;padding:6px 12px}
+input{width:120px;background:#0d0a20}
+button.p{background:var(--g);color:#2a1a00;font-weight:700}button.d{background:#8a2a2a}button:disabled{opacity:.45}
+a.btn{display:inline-block;text-decoration:none;color:#2a1a00;background:#9fd8ff;border-radius:8px;padding:6px 12px;font-weight:700}
+.bar{height:12px;background:#ffffff22;border-radius:6px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--g)}
+.ok{color:#6ee7a0}.bad{color:#ff8a8a}.warn{color:#ffd166}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{border-bottom:1px solid #ffffff1f;padding:4px 6px;text-align:start}
+.note{font-size:12px;opacity:.75}
+.verdict{font-size:22px;font-weight:800;padding:4px 14px;border-radius:10px;display:inline-block}
+.PASS{background:#1f8a4c}.FAIL{background:#c0262d}
+</style>
+</head>
+<body>
+<main>
+<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+  <h1>اللاعبون الافتراضيون <span class="note">(بيئة اختبار)</span></h1>
+  <a class="btn" href="/admin">العودة إلى لوحة التحكم</a>
+</div>
+<div class="note">لاعبون يلعبون بالمحرك والدفاتر نفسيهما: خسائرهم تدخل صندوق الكازينو وأرباحهم تُدفع منه. ما يجري هنا يظهر في لوحة التحكم.</div>
+
+<div class="card"><h2>الحالة</h2><div class="grid" id="st"></div></div>
+
+<div class="card"><h2>إنشاء لاعبين وتحديد أرصدتهم</h2>
+  <div class="row">
+    <label>عدد اللاعبين (1–500)<input id="cnt" type="number" value="100"></label>
+    <label>أقل رصيد<input id="lo" type="number" value="1000"></label>
+    <label>أعلى رصيد<input id="hi" type="number" value="10000"></label>
+    <button class="p" id="create">إنشاء</button>
+    <button class="d" id="clear">حذف كل اللاعبين الافتراضيين</button>
+  </div>
+  <div class="note">رصيد كل لاعب عشوائي بين الحدّين. الحذف يسحب أرصدتهم من الحساب ويُبقي سجل لفاتهم في الإجماليات. انتبه لنسبة الأرصدة إلى الصندوق: مجموع الأرصدة الكبير جدًا مقابل صندوق صغير قد يحدّ المدفوعات.</div>
+  <div class="row"><label>إعادة تعبئة المفلسين بمبلغ<input id="ref" type="number" value="500"></label><button id="refill">تعبئة</button></div>
+</div>
+
+<div class="card"><h2>تشغيل طبيعي</h2>
+  <div class="row">
+    <button class="p" id="run">-</button>
+    <label>السرعة<select id="spd"><option>1</option><option>5</option><option>20</option><option>100</option></select></label>
+    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="off" style="width:auto"> انقطاعات عشوائية (ليظهر متصل وغير متصل)</label>
+  </div>
+  <div class="note">كل لاعب يلعب برهان يفضله وبإيقاع متفاوت، ويتوقف حين يُفلس.</div>
+</div>
+
+<div class="card"><h2>الاختبار النهائي</h2>
+  <div class="note">يلعب كل لاعب كل لفاته بأسرع ما يمكن عبر واجهة الخادم الحقيقية، ثم يُصدر تقريرًا بالنتيجة. يغيّر الصندوق وحسابات اللاعبين (تستطيع إعادة الضبط من لوحة التحكم).</div>
+  <div class="row">
+    <label>لفات لكل لاعب<input id="sp" type="number" value="500"></label>
+    <label>الطلبات المتزامنة<select id="cc"><option>8</option><option selected>32</option><option>64</option></select></label>
+    <button class="p" id="go">بدء الاختبار النهائي</button><button class="d" id="stop">إيقاف</button>
+  </div>
+  <div id="prog"></div><div id="rep"></div>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id),fmt=n=>Math.round(n).toLocaleString('en-US'),pc=(x,d=2)=>(x*100).toFixed(d)+'%';
+async function api(p,b){const r=await fetch(p,{method:b?'POST':'GET',headers:{'content-type':'application/json'},body:b?JSON.stringify(b):undefined});const j=await r.json();if(!r.ok)throw Object.assign(new Error(j.error),{code:j.error});return j}
+const kv=(l,v,c='')=>`<div class="k"><span>${l}</span><b class="${c}">${v}</b></div>`;
+let inited=false;
+function render(s){
+  $('st').innerHTML=kv('اللاعبون الافتراضيون',s.count)+kv('المتصلون الآن',s.connected)+kv('المفلسون',s.broke)+kv('أرصدتهم',fmt(s.money))+kv('لفاتهم',fmt(s.totals.spins))+kv('صندوق الكازينو',fmt(s.boxTotal))+kv('الدفاتر',s.reconciled?'✓ سليمة':'✗ خلل',s.reconciled?'ok':'bad');
+  $('run').textContent=s.running?'إيقاف التشغيل':'تشغيل';
+  if(!inited){$('spd').value=s.speed;$('off').checked=s.offline;inited=true}
+  const t=s.stress,running=t.status==='running';
+  ['go','create','clear'].forEach(i=>$(i).disabled=running);$('stop').disabled=!running;
+  $('prog').innerHTML=t.status==='idle'?'':`<div class="bar"><i style="width:${running?(t.target?Math.min(100,t.done/t.target*100):0):100}%"></i></div><div class="note">${fmt(t.done)} لفة${running?` من ${fmt(t.target)} كحد أقصى`:''} — أخطاء: ${t.errors} — ${t.seconds.toFixed(1)} ث${running?'':' — انتهى (اللاعب يتوقف عند بلوغ عدد لفاته أو عند إفلاسه)'}</div>`;
+  const r=t.report;
+  $('rep').innerHTML=r?`<div style="margin:8px 0"><span class="verdict ${r.verdict}">${r.verdict==='PASS'?'نجح':'فشل'}</span></div>
+   <div class="grid">${kv('اللفات',fmt(r.spins))+kv('اللاعبون',r.players)+kv('السرعة',fmt(r.throughput)+' لفة/ث')+kv('زمن الرد المتوسط (p50)',r.latency.p50.toFixed(1)+' م.ث')+kv('p95',r.latency.p95.toFixed(1)+' م.ث')+kv('p99',r.latency.p99.toFixed(1)+' م.ث')+kv('الأسوأ',r.latency.max.toFixed(0)+' م.ث')+kv('العائد المرصود',pc(r.rtp,1)+' ±'+pc(r.rtpCi,1))+kv('العائد المضبوط',r.targetRtp==null?'-':pc(r.targetRtp,1))+kv('مرات الجاكبوت',r.jackpotHits)+kv('الصندوق قبل ← بعد',fmt(r.box.before)+' ← '+fmt(r.box.after))+kv('مفلسون بعد الاختبار',r.brokeAfter)+kv('مدفوعات حُدّت بسبب الصندوق',r.limitedPayouts,r.limitedPayouts?'warn':'ok')}</div>
+   <table style="margin-top:8px"><tr><th>الفحص</th><th>النتيجة</th><th></th></tr>${r.checks.map(c=>`<tr><td>${c.name}</td><td class="${c.ok?'ok':'bad'}">${c.ok?'✓':'✗'}</td><td class="note">${c.detail}</td></tr>`).join('')}</table>`:'';
+}
+async function tick(){try{render(await api('/api/bots/state'))}catch{}}
+const act=(fn)=>async()=>{try{await fn()}catch(e){alert('رفض: '+e.message)}tick()};
+$('create').onclick=act(()=>api('/api/bots/create',{count:+$('cnt').value,minBalance:+$('lo').value,maxBalance:+$('hi').value}));
+$('clear').onclick=act(async()=>{if(confirm('حذف كل اللاعبين الافتراضيين وسحب أرصدتهم؟'))await api('/api/bots/clear',{})});
+$('refill').onclick=act(()=>api('/api/bots/refill',{amount:+$('ref').value}));
+$('run').onclick=act(async()=>{const s=await api('/api/bots/state');await api('/api/bots/run',{running:!s.running,speed:+$('spd').value,offline:$('off').checked})});
+$('spd').onchange=act(()=>api('/api/bots/run',{speed:+$('spd').value}));
+$('off').onchange=act(()=>api('/api/bots/run',{offline:$('off').checked}));
+$('go').onclick=act(()=>api('/api/bots/stress/start',{spins:+$('sp').value,concurrency:+$('cc').value}));
+$('stop').onclick=act(()=>api('/api/bots/stress/stop',{}));
+tick();setInterval(tick,1000);
+</script>
+</body>
+</html>

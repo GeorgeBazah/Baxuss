@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>لوحة تحكم الكازينو</title>
+<style>
+:root{color-scheme:dark;--g:#f5c542}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.6 system-ui,Tahoma,sans-serif;background:#14102b;color:#e8e6f5}
+main{max-width:940px;margin:0 auto;padding:10px}
+h1{font-size:19px;color:var(--g);margin:4px 0}h2{font-size:15px;color:var(--g);margin:0 0 6px}
+.top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.card{background:#1d1740;border:1px solid #ffffff1f;border-radius:12px;padding:10px 12px;margin:10px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.k{background:#ffffff10;border-radius:10px;padding:6px 10px}.k span{font-size:12px;opacity:.8}.k b{display:block;font-size:19px;color:var(--g)}
+.ok{color:#6ee7a0}.bad{color:#ff8a8a}.warn{color:#ffd166}
+button,select,input{font:inherit;color:#fff;background:#3a2f7a;border:1px solid #ffffff33;border-radius:8px;padding:6px 12px}
+input{width:100%;background:#0d0a20}
+button.p{background:var(--g);color:#2a1a00;font-weight:700}button.d{background:#8a2a2a}
+a.btn{display:inline-block;text-decoration:none;color:#2a1a00;background:#9fd8ff;border-radius:8px;padding:6px 12px;font-weight:700}
+.flow{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap}
+.node{flex:1;min-width:120px;background:#0d0a20;border-radius:10px;padding:8px;text-align:center}.node b{display:block;font-size:20px;color:var(--g)}
+.arrows{display:flex;flex-direction:column;justify-content:center;gap:6px;font-size:12px;text-align:center;min-width:150px}
+.arrows div{background:#ffffff10;border-radius:8px;padding:4px 6px}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{border-bottom:1px solid #ffffff1f;padding:4px 6px;text-align:start}
+.prof{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:8px 0}
+.pf{background:#0d0a20;border:2px solid #ffffff22;border-radius:10px;padding:8px;cursor:pointer;text-align:center}
+.pf.sel{border-color:var(--g)}.pf.act{background:#2a1f55}.pf.off{opacity:.4;cursor:not-allowed}
+.pf b{display:block;font-size:17px}
+svg{width:100%;height:110px;background:#0d0a20;border-radius:8px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px}
+.note{font-size:12px;opacity:.75}
+.alert{padding:4px 10px;border-radius:8px;margin:3px 0;background:#ffffff10}
+</style>
+</head>
+<body>
+<main>
+<div class="top">
+  <h1>لوحة تحكم الكازينو <span id="state" class="note"></span></h1>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <a class="btn" href="/bots" target="_blank">اللاعبون الافتراضيون</a>
+    <a class="btn" href="/" target="_blank">صفحة اللعبة</a>
+    <button id="pause" class="d">إيقاف طارئ</button>
+  </div>
+</div>
+
+<div class="card"><h2>مسار النقود</h2>
+  <div class="flow">
+    <div class="node">اللاعبون<b id="fPlayers">-</b><span class="note">أرصدتهم الآن</span></div>
+    <div class="arrows"><div>⟶ مراهنات <b id="fBets" style="color:#6ee7a0">-</b></div><div>⟵ أرباح اللاعبين <b id="fWins" style="color:#ff9d9d">-</b></div><div>⟵ جاكبوت <b id="fJp" style="color:#ffc14d">-</b></div></div>
+    <div class="node">صندوق الكازينو<b id="fBox">-</b><span class="note" id="fBoxS"></span></div>
+  </div>
+  <div class="note" style="margin-top:6px">الخسارة تنتقل من حساب اللاعب إلى الصندوق، والربح (وجائزة الجاكبوت) يُدفع للاعب من الصندوق. الصادر دائمًا: أرصدة اللاعبين + المتاح + الجاكبوت = ما دخل من اللاعبين + رأس المال الابتدائي.</div>
+</div>
+
+<div class="grid" id="kpi"></div>
+
+<div class="card"><h2>نسبة الربح المضبوطة <span class="note">(ضمن النطاق القانوني)</span></h2>
+  <div class="grid" id="pk"></div>
+  <div class="prof" id="prof"></div>
+  <div class="grid" style="grid-template-columns:2fr 1fr"><input id="reason" placeholder="سبب التغيير (إلزامي)"><button class="p" id="apply" disabled>تطبيق على اللفات الجديدة</button></div>
+  <div class="note" style="margin-top:6px" id="pnote"></div>
+</div>
+
+<div class="cols">
+  <div class="card"><h2>اللاعبون المفلسون</h2><div id="brokeK" class="grid"></div><table id="brokeT" style="margin-top:6px"></table></div>
+  <div class="card"><h2>الجاكبوت</h2><div id="jp" class="grid"></div><div class="note" style="margin-top:6px">يُموَّل بـ 1.5% من كل رهان مؤهل من الصندوق، ويُدفع كاملًا للفائز من الصندوق، ويُعاد تأسيسه من المتاح فيه.</div></div>
+</div>
+
+<div class="cols">
+  <div class="card"><h2>صندوق الكازينو عبر الزمن</h2><svg id="c1" viewBox="0 0 300 100" preserveAspectRatio="none"></svg><div class="note">الخط المنقط: رأس المال الابتدائي.</div></div>
+  <div class="card"><h2>العائد المرصود مقابل المضبوط</h2><svg id="c2" viewBox="0 0 300 100" preserveAspectRatio="none"></svg><div class="note">الخط المنقط: العائد المضبوط. يقترب منه كلما زادت اللفات.</div></div>
+</div>
+
+<div class="cols">
+  <div class="card"><h2>تنبيهات</h2><div id="alerts"></div></div>
+  <div class="card"><h2>سجل التدقيق</h2><table id="audit"></table></div>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id),fmt=n=>Math.round(n).toLocaleString('en-US'),pc=(x,d=2)=>(x*100).toFixed(d)+'%';
+let S=null,sel=null,CUR='$';
+const m=v=>CUR+fmt(v);
+async function api(p,b){const r=await fetch(p,{method:b?'POST':'GET',headers:{'content-type':'application/json'},body:b?JSON.stringify(b):undefined});const j=await r.json();if(!r.ok)throw Object.assign(new Error(j.error),{code:j.error});return j}
+const kv=(l,v,c='')=>`<div class="k"><span>${l}</span><b class="${c}">${v}</b></div>`;
+function line(id,ys,color,ref){const svg=$(id);if(ys.length<2){svg.innerHTML='';return}
+  let lo=Math.min(...ys,ref??Infinity),hi=Math.max(...ys,ref??-Infinity);if(hi===lo){hi+=1;lo-=1}const pad=(hi-lo)*.1;lo-=pad;hi+=pad;
+  const y=v=>100-(v-lo)/(hi-lo)*100,x=i=>i/(ys.length-1)*300;
+  let s=`<polyline fill="none" stroke="${color}" stroke-width="2" points="${ys.map((v,i)=>x(i).toFixed(1)+','+y(v).toFixed(1)).join(' ')}"/>`;
+  if(ref!=null)s+=`<line x1="0" x2="300" y1="${y(ref)}" y2="${y(ref)}" stroke="#fff" stroke-dasharray="4 4" opacity=".6"/>`;
+  svg.innerHTML=s}
+function render(s){
+  S=s;CUR=s.currency;const A=s.totals.all,P=s.players,B=s.box,F=s.flows;
+  $('state').textContent=s.paused?'(متوقفة)':'';$('pause').textContent=s.paused?'استئناف اللعبة':'إيقاف طارئ';
+  $('fPlayers').textContent=m(P.moneyTotal);$('fBets').textContent=m(F.bets);$('fWins').textContent=m(F.paidWins);$('fJp').textContent=m(F.paidJackpot);
+  $('fBox').textContent=m(B.total);$('fBoxS').textContent=`متاح ${m(B.cash)} + جاكبوت ${m(B.pool)}`;
+  $('kpi').innerHTML=[
+    kv('اللاعبون المتصلون',`${P.connected} من ${P.total}`),
+    kv('نقود الحسابات المتصلة',m(P.moneyConnected)),kv('نقود الحسابات غير المتصلة',m(P.moneyDisconnected)),
+    kv('إجمالي المراهنات',m(F.bets)),kv('إجمالي المدفوعات',m(F.paidTotal)),
+    kv('صندوق الكازينو (الإجمالي)',m(B.total)),kv('المتاح في الصندوق',m(B.cash)),
+    kv('ربح الكازينو منذ البداية',(B.change>=0?'+':'')+m(B.change),B.change>=0?'ok':'bad'),
+    kv('عدد اللفات',fmt(A.spins)),kv('مطابقة الدفاتر',s.reconciled?'✓ سليمة':'✗ خلل',s.reconciled?'ok':'bad')].join('');
+  const pr=s.profile,act=pr.list.find(p=>p.id===pr.active);
+  $('pk').innerHTML=[kv('العائد المضبوط (للاعبين)',act?pc(act.rtp,1):'-'),kv('نسبة ربح الكازينو المضبوطة',act?pc(act.margin,1):'-','ok'),
+    kv('الهامش الفعلي حتى الآن',pr.actual.rtp==null?'-':pc(1-pr.actual.rtp)),kv('النطاق القانوني للعائد',pc(pr.legal.min,0)+' – '+pc(pr.legal.max,0))].join('');
+  if(!sel||sel===pr.active)sel=null;
+  $('prof').innerHTML=pr.list.map(p=>`<div class="pf ${p.id===pr.active?'act':''} ${p.id===sel?'sel':''} ${p.allowed?'':'off'}" data-id="${p.id}"><b>${pc(p.margin,1)}</b>ربح الكازينو<br><span class="note">عائد ${pc(p.rtp,1)}${p.id===pr.active?' — الحالي':''}${p.allowed?'':' — خارج النطاق'}</span></div>`).join('');
+  document.querySelectorAll('.pf').forEach(e=>e.onclick=()=>{const p=pr.list.find(x=>x.id===e.dataset.id);if(!p.allowed||p.id===pr.active)return;sel=p.id;render(S)});
+  $('apply').disabled=!sel||$('reason').value.trim().length<3;
+  $('pnote').textContent='الخفض أو الرفع يسري على اللفات الجديدة فقط ولكل اللاعبين بالتساوي، ويُسجَّل في سجل التدقيق. النطاق القانوني قيمة في إعدادات المنصة (platform.legalRtp) ويجب ضبطها حسب قانون بلد الترخيص.';
+  const b=P.broke;
+  $('brokeK').innerHTML=kv('عدد المفلسين',b.count)+kv('إجمالي مراهناتهم',m(b.bets));
+  $('brokeT').innerHTML=b.list.length?'<tr><th>اللاعب</th><th>مراهناته</th><th>صافي</th></tr>'+b.list.map(p=>`<tr><td>${p.name}</td><td>${m(p.bets)}</td><td class="bad">${m(p.net)}</td></tr>`).join(''):'<tr><td class="note">لا يوجد مفلسون.</td></tr>';
+  const J=s.jackpot;
+  $('jp').innerHTML=kv('المبلغ الحالي',m(J.amount))+kv('مرات الفوز',fmt(J.hits))+kv('مدفوع',m(J.paid))+kv('الحد الأقصى',m(J.cfg.cap))+kv('المبلغ الابتدائي',m(J.cfg.seed))+kv('أقل رهان مؤهل',J.cfg.minBet);
+  const se=s.series;line('c1',se.map(p=>p.box),'#6ee7a0',s.boxStart);line('c2',se.map(p=>p.bets?p.wins/p.bets*100:0),'#ff9d9d',act?act.rtp*100:null);
+  $('alerts').innerHTML=s.alerts.length?s.alerts.map(a=>`<div class="alert ${a.level}">${a.text}</div>`).join(''):'<div class="alert ok">لا تنبيهات.</div>';
+  $('audit').innerHTML=s.audit.length?s.audit.map(a=>`<tr><td>${new Date(a.t).toLocaleTimeString('en-GB')}</td><td>${a.type==='rtp-profile'?`تغيير الربح: عائد ${pc(a.fromRtp,1)} ← ${pc(a.toRtp,1)}<br><span class="note">${a.reason}</span>`:a.type==='pause'?'إيقاف طارئ':a.type==='resume'?'استئناف':'إعادة ضبط'}</td></tr>`).join(''):'<tr><td class="note">لا سجلات.</td></tr>';
+}
+async function tick(){try{render(await api('/api/admin/summary'))}catch{}}
+$('reason').oninput=()=>{$('apply').disabled=!sel||$('reason').value.trim().length<3};
+$('apply').onclick=async()=>{if(!sel)return;const p=S.profile.list.find(x=>x.id===sel);
+  if(!confirm(`تغيير العائد من ${pc(S.profile.list.find(x=>x.id===S.profile.active).rtp,1)} إلى ${pc(p.rtp,1)} (ربح الكازينو ${pc(p.margin,1)}) للجميع على اللفات الجديدة؟`))return;
+  if(!confirm('تأكيد نهائي: سيُسجَّل التغيير باسمك وسببه.'))return;
+  try{await api('/api/admin/profile',{id:sel,reason:$('reason').value,confirm:true});sel=null;$('reason').value=''}catch(e){alert('رفض: '+e.code)}tick()};
+$('pause').onclick=async()=>{if(!S)return;const to=!S.paused;if(to&&!confirm('إيقاف اللعبة فورًا لكل اللاعبين؟'))return;await api('/api/admin/pause',{paused:to,reason:to?'إيقاف طارئ من اللوحة':'استئناف'});tick()};
+tick();setInterval(tick,1000);
+</script>
+</body>
+</html>
