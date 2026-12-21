@@ -63,7 +63,8 @@ export function drawGrid(c, rng) {
 }
 
 // mult = win multiplier (1 in base game, freeSpins.multiplier in bonus). detail=false skips building objects (fast sims).
-export function evaluateGrid(c, grid, bet, mult = 1, detail = true) {
+// acc (optional): object that accumulates line-win amounts per symbol id, for simulator statistics.
+export function evaluateGrid(c, grid, bet, mult = 1, detail = true, acc = null) {
   const lb = bet / c.lines.length;
   const W = c.wild, S = c.scatter;
   let lineWin = 0;
@@ -84,6 +85,7 @@ export function evaluateGrid(c, grid, bet, mult = 1, detail = true) {
     if (best) {
       const { symbol, n } = best, amount = best.pay * lb * mult;
       lineWin += amount;
+      if (acc) acc[symbol] = (acc[symbol] || 0) + amount;
       if (detail) lineWins.push({ line: li, symbol, count: n, amount, cells: L.slice(0, n).map((r, col) => [col, r]) });
     }
   }
@@ -105,7 +107,7 @@ export function tierOf(c, totalWin, bet) {
 }
 
 // One complete round: base spin + (if triggered) ALL free spins generated at once, with the win cap applied.
-export function playRound(c, bet, rng, { detail = true } = {}) {
+export function playRound(c, bet, rng, { detail = true, acc = null } = {}) {
   if (!c.bets.includes(bet)) throw new RangeError('bet not allowed: ' + bet);
   const cap = c.maxWinMultiplier * bet;
   const fs = c.freeSpins;
@@ -113,7 +115,7 @@ export function playRound(c, bet, rng, { detail = true } = {}) {
   const jp = c.jackpot;
   const jackpotHit = jp.enabled && bet >= jp.minBet ? rng.int(jp.oneIn * jp.refBet) < bet : false;
   const grid = drawGrid(c, rng);
-  const ev = evaluateGrid(c, grid, bet, 1, detail);
+  const ev = evaluateGrid(c, grid, bet, 1, detail, acc);
   let total = ev.win, capped = false, bonus = null;
 
   if (total >= cap) { total = cap; capped = true; }
@@ -123,7 +125,7 @@ export function playRound(c, bet, rng, { detail = true } = {}) {
     while (remaining > 0 && played < fs.maxSpins) {
       remaining--; played++;
       const g = drawGrid(c, rng);
-      const e = evaluateGrid(c, g, bet, fs.multiplier, detail);
+      const e = evaluateGrid(c, g, bet, fs.multiplier, detail, acc);
       let retrigger = 0;
       if (e.scatterCount >= 3) {
         retrigger = Math.min(fs.retrigger, fs.maxSpins - awarded);

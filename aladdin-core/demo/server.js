@@ -3,6 +3,8 @@
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import { createCasino, secureRng } from '../core/index.js';
+import { startRun, defaultWorkers, LIMITS as SIM_LIMITS } from '../sim/runner.js';
+import { renderReport } from '../sim/report.js';
 
 const raw = JSON.parse(readFileSync(new URL('../games/aladdin/config.json', import.meta.url), 'utf8'));
 if (process.env.JP_ONEIN) raw.jackpot.oneIn = Number(process.env.JP_ONEIN);          // testing only
@@ -21,7 +23,7 @@ const readBody = (req) => new Promise((ok, no) => {
   req.on('data', (x) => { d += x; if (d.length > 1e5) { no(new Error('too large')); req.destroy(); } });
   req.on('end', () => { try { ok(d ? JSON.parse(d) : {}); } catch (e) { no(e); } });
 });
-const STATUS = { GAME_PAUSED: 503, UNKNOWN_PLAYER: 404 };
+const STATUS = { GAME_PAUSED: 503, UNKNOWN_PLAYER: 404, BOX_DEFICIT: 409, SIM_RUNNING: 409 };
 // Request guard. The server has no login, so it must only answer this machine's own pages:
 // - Host must be localhost / 127.0.0.1 (blocks DNS-rebinding sites that resolve to 127.0.0.1);
 // - POST must be application/json (a cross-site page cannot send that without a CORS preflight, which is never granted)
@@ -36,7 +38,7 @@ function allowed(req) {
   if (origin === undefined) return true;
   try { const o = new URL(origin); return LOCAL_HOSTS.has(o.hostname.includes(':') ? `[${o.hostname}]` : o.hostname) && Number(o.port || 80) === PORT; } catch { return false; }
 }
-const fail = (res, e) => send(res, STATUS[e.code] || 400, { error: e.code || 'BAD_REQUEST', ...(e.balance !== undefined ? { balance: e.balance } : {}) });
+const fail = (res, e) => send(res, STATUS[e.code] || 400, { error: e.code || 'BAD_REQUEST', ...Object.fromEntries(['balance', 'key', 'available'].filter((k) => e[k] !== undefined).map((k) => [k, e[k]])) });
 
 /* ---------- human player (idempotent spins) ---------- */
 const done = new Map();
@@ -45,10 +47,11 @@ let rounds = 0;
 /* ---------- virtual players (natural mode) ---------- */
 const bots = { running: false, speed: 1, offline: true, seq: 0 };
 const gap = (p) => (900 + Math.random() * 2600) * p.pace;
-function chooseBet(p) {
-  const bets = casino.config().bets; let i = bets.indexOf(p.fav);
-  while (i >= 0 && bets[i] > p.balance) i--;
-  return i >= 0 ? bets[i] : 0;
+function chooseBet(p) {                       // the largest enabled bet up to the player's favourite that the balance covers
+  let best = 0;
+  for (const b of casino.config().bets) if (b <= p.fav && b <= p.balance && b > best) best = b;
+  if (!best) for (const b of casino.config().bets) if (b <= p.balance && (!best || b < best)) best = b;
+  return best;
 }
 setInterval(() => {
   if (!bots.running || stress.status === 'running') return;
@@ -121,6 +124,40 @@ async function runStress({ spins, concurrency }) {
   stress.status = stress.stop ? 'stopped' : 'done';
 }
 
+/* ---------- simulator (admin panel): runs in worker threads so the game keeps answering ---------- */
+const sim = { status: 'idle', queue: [], current: null, done: 0, total: 0, reports: [], error: null, t0: 0, t1: 0, params: null, run: null, finishedAt: null };
+async function runSim(params) {
+  const raw2 = { ...raw, activeProfile: casino.summary().profile.active };     // simulate what the server plays now
+  Object.assign(sim, { status: 'running', queue: [...params.profiles], current: null, done: 0, total: params.spins * params.profiles.length, reports: [], error: null, t0: Date.now(), t1: 0, params });
+  try {
+    for (const id of params.profiles) {
+      sim.current = id;
+      const base = sim.reports.length * params.spins;
+      sim.run = startRun({ raw: raw2, profile: id, spins: params.spins, bet: params.bet, seed: params.seed, secure: params.secure, workers: defaultWorkers(), sessions: params.sessions },
+        (d) => { sim.done = base + d; });
+      sim.reports.push(await sim.run.promise);
+      sim.done = base + params.spins;
+    }
+    sim.status = 'done';
+  } catch (e) { sim.status = e.code === 'STOPPED' ? 'stopped' : 'error'; sim.error = e.code === 'STOPPED' ? null : String(e.message); }
+  sim.run = null; sim.current = null; sim.t1 = Date.now(); sim.finishedAt = new Date();
+}
+function parseSim(b) {
+  const profiles = (casino.summary().profile.list || []).map((x) => x.id);
+  const want = b.profile === 'all' ? profiles : [b.profile === 'active' || !b.profile ? casino.summary().profile.active : b.profile];
+  if (!want.every((id) => profiles.includes(id))) return null;
+  if (!Number.isInteger(b.spins) || b.spins < 100000 || b.spins > 50_000_000) return null;
+  if (!casino.allBets().includes(b.bet)) return null;
+  let sessions = null;
+  if (b.sessions) {
+    const { count, length, bankroll } = b.sessions;
+    if (![count, length, bankroll].every(Number.isInteger) || count < 100 || count > SIM_LIMITS.maxSessions || length < 10 || length > 2000 || bankroll < 5 || bankroll > 10000) return null;
+    sessions = { count, length, bankroll };
+  }
+  const seed = b.secure ? 1 : Number.isInteger(b.seed) && b.seed >= 0 ? b.seed : 1;
+  return { profiles: want, spins: b.spins, bet: b.bet, sessions, secure: !!b.secure, seed };
+}
+
 /* ---------- routes ---------- */
 http.createServer(async (req, res) => {
   try {
@@ -145,7 +182,7 @@ http.createServer(async (req, res) => {
     }
     if (M === 'POST' && path === '/api/ack') { await readBody(req); return send(res, 200, { ok: true }); }
     if (M === 'POST' && path === '/api/reset') {                       // refill the human wallet to its entry amount
-      const me = casino.player('you'), start = casino.platform.playerStart;
+      const me = casino.player('you'), start = casino.settings().playerStart;
       if (me.balance < start) casino.topUp('you', start - me.balance);
       return send(res, 200, { balance: me.balance });
     }
@@ -156,12 +193,45 @@ http.createServer(async (req, res) => {
       const b = await readBody(req);
       try { return send(res, 200, casino.setProfile(b.id, { reason: b.reason, confirm: b.confirm })); } catch (e) { return fail(res, e); }
     }
-    if (M === 'POST' && path === '/api/admin/pause') { const b = await readBody(req); casino.setPaused(b.paused === true, String(b.reason || '')); return send(res, 200, { paused: casino.isPaused() }); }
+    if (M === 'POST' && path === '/api/admin/pause') {
+      const b = await readBody(req);
+      try { casino.setPaused(b.paused === true, String(b.reason || '').slice(0, 200)); } catch (e) { return fail(res, e); }
+      return send(res, 200, { paused: casino.isPaused() });
+    }
+    if (M === 'GET' && path === '/api/admin/settings') return send(res, 200, { settings: casino.settings(), allBets: casino.allBets(), legalRtp: casino.platform.legalRtp, currency: casino.platform.currency, game: { ...casino.config(), name: raw.name } });
+    if (M === 'POST' && path === '/api/admin/settings') {
+      const b = await readBody(req);
+      try { return send(res, 200, { settings: casino.updateSettings(b.patch, { reason: typeof b.reason === 'string' ? b.reason.slice(0, 200) : b.reason }) }); } catch (e) { return fail(res, e); }
+    }
+    if (M === 'POST' && path === '/api/admin/fund') {
+      const b = await readBody(req);
+      try { return send(res, 200, casino.fundBox(b.amount, { direction: b.direction, reason: typeof b.reason === 'string' ? b.reason.slice(0, 200) : b.reason })); } catch (e) { return fail(res, e); }
+    }
+    if (M === 'GET' && path === '/api/admin/sim') {
+      const secs = ((sim.t1 || Date.now()) - sim.t0) / 1000;
+      return send(res, 200, { status: sim.status, current: sim.current, done: sim.done, total: sim.total, seconds: sim.t0 ? secs : 0, error: sim.error, params: sim.params,
+        reports: sim.reports, workers: defaultWorkers(), limits: { minSpins: 100000, maxSpins: 50_000_000 } });
+    }
+    if (M === 'POST' && path === '/api/admin/sim/start') {
+      if (sim.status === 'running') return send(res, 409, { error: 'SIM_RUNNING' });
+      const params = parseSim(await readBody(req));
+      if (!params) return send(res, 400, { error: 'BAD_PARAMS' });
+      runSim(params);
+      return send(res, 200, { started: true });
+    }
+    if (M === 'POST' && path === '/api/admin/sim/stop') { await readBody(req); if (sim.run) sim.run.stop(); return send(res, 200, { ok: true }); }
+    if (M === 'GET' && path === '/admin/sim/report') {
+      const body = sim.reports.length ? renderReport(sim.reports, { when: sim.finishedAt || new Date() })
+        : '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><body style="background:#14102b;color:#e8e6f5;font:14px system-ui;padding:20px">لا يوجد تقرير بعد. شغّل المحاكي.</body></html>';
+      const dl = new URL(req.url, 'http://localhost').searchParams.has('download');
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...(dl ? { 'content-disposition': 'attachment; filename="sim-report.html"' } : {}) });
+      return res.end(body);
+    }
     if (M === 'POST' && path === '/api/admin/reset') { bots.running = false; stress.status = 'idle'; stress.report = null; done.clear(); casino.reset(); return send(res, 200, { ok: true }); }
 
     /* virtual players API */
     if (M === 'GET' && path === '/api/bots/state') {
-      const list = casino.players().filter((p) => p.bot), s = casino.summary(), t = Date.now(), win = casino.platform.connectedWindowSec * 1000;
+      const list = casino.players().filter((p) => p.bot), s = casino.summary(), t = Date.now(), win = casino.settings().connectedWindowSec * 1000;
       return send(res, 200, {
         count: list.length, connected: list.filter((p) => t - p.lastSeen < win).length, broke: list.filter((p) => p.broke).length, money: list.reduce((a, p) => a + p.balance, 0),
         running: bots.running, speed: bots.speed, offline: bots.offline, totals: s.totals.bots, boxTotal: s.box.total, boxCash: s.box.cash, reconciled: s.reconciled, paused: s.paused,
